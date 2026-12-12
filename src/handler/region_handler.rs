@@ -6,8 +6,14 @@ use axum::{
     response::IntoResponse,
     Json,
 };
+use serde::Deserialize;
 
 use crate::{model::{DistrictModel, ProvinceModel, RegionModel}, schema::FilterOptions, AppState};
+
+#[derive(Deserialize)]
+struct RegionFilterOptions {
+    region: Option<i32>,
+}
 
 pub async fn region_list_handler(
     State(data): State<Arc<AppState>>,
@@ -53,74 +59,6 @@ pub async fn region_list_handler(
         "data": note_responses
     });
     Ok(Json(json_response))
-
-    /*if limit == 0 {
-        let notes = sqlx::query_as!(
-            RegionModel,
-            query
-        )
-        .fetch_all(&data.db)
-        .await
-        .map_err(|e| {
-            let error_response = serde_json::json!({
-                "status": "error",
-                "message": format!("Database error: { }", e),
-            });
-            (StatusCode::INTERNAL_SERVER_ERROR, Json(error_response))
-        })?;
-        let note_responses = notes
-        .iter()
-        //.map(|note| to_note_response(&note))
-        .map(|region| RegionModel {
-            code: region.code.clone(),
-            name: region.name.clone(),
-        })
-        .collect::<Vec<RegionModel>>();
-    Ok(Json(serde_json::json!(note_responses)))
-    } else {
-        let notes = sqlx::query_as!(
-            RegionModel,
-            r#"SELECT codigo_dpto as code, nombre_dpto as name FROM drt_departamento LIMIT ? OFFSET ?"#,
-            limit,
-            offset as i32
-        )
-        .fetch_all(&data.db)
-        .await
-        .map_err(|e| {
-            let error_response = serde_json::json!({
-                "status": "error",
-                "message": format!("Database error: { }", e),
-            });
-            (StatusCode::INTERNAL_SERVER_ERROR, Json(error_response))
-        })?;
-
-        // Query to count total regions
-        let total_count: i64 = sqlx::query_scalar!(r#"SELECT COUNT(*) FROM drt_departamento"#)
-            .fetch_one(&data.db)
-            .await
-            .map_err(|e| {
-                let error_response = serde_json::json!({
-                    "status": "error",
-                    "message": format!("Database error: { }", e),
-                });
-                (StatusCode::INTERNAL_SERVER_ERROR, Json(error_response))
-            })?;
-
-        let note_responses = notes
-            .iter()
-            //.map(|note| to_note_response(&note))
-            .map(|region| RegionModel {
-                code: region.code.clone(),
-                name: region.name.clone(),
-            })
-            .collect::<Vec<RegionModel>>();
-
-        let json_response = serde_json::json!({
-            "size": total_count,
-            "data": note_responses
-        });
-        Ok(Json(json_response))
-    }*/
 }
 
 pub async fn district_list_handler(
@@ -170,13 +108,16 @@ pub async fn district_list_handler(
 
 pub async fn province_list_handler(
     Path((from, limit)): Path<(i32, i32)>,
-    Query(_opts): Query<FilterOptions>,
+    Query(opts): Query<RegionFilterOptions>,
     State(data): State<Arc<AppState>>,
 ) -> Result<impl IntoResponse, (StatusCode, Json<serde_json::Value>)> {
     let offset = from;
     let base_query =
-        r#"SELECT id_pais, id_dpto, id_prov, id_distrito, nombre_dist, abreviatura_dist, id_ubg, codigo_dist FROM drt_distrito"#;
+        r#"SELECT id_pais, id_dpto, id_prov, id_distrito, nombre_dist, abreviatura_dist, id_ubg, codigo_dist FROM drt_distrito WHERE 1 = 1"#;
     let mut query_builder = sqlx::QueryBuilder::new(base_query);
+    if let Some(region) = opts.region {
+        query_builder.push(" AND id_dpto = ").push_bind(region);
+    }
     if limit > 0 {
         query_builder.push(" LIMIT ? OFFSET ?");
     }
@@ -195,7 +136,15 @@ pub async fn province_list_handler(
     if limit == 0 {
         return Ok(Json(serde_json::json!(notes)));
     }
-    let total_count: i64 = sqlx::query_scalar(r#"SELECT COUNT(*) FROM drt_distrito"#)
+    let mut count_query_builder =
+        sqlx::QueryBuilder::new(r#"SELECT COUNT(*) FROM drt_distrito WHERE 1 = 1"#);
+    if let Some(region) = opts.region {
+        count_query_builder
+            .push(" AND id_dpto = ")
+            .push_bind(region);
+    }
+    let total_count: i64 = count_query_builder
+        .build_query_scalar()
         .fetch_one(&data.db)
         .await
         .map_err(|e| {
