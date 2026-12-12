@@ -15,6 +15,12 @@ pub struct RegionFilterOptions {
     region: Option<i32>,
 }
 
+#[derive(Deserialize)]
+pub struct DistrictFilterOptions {
+    region: Option<i32>,
+    province: Option<i32>,
+}
+
 pub async fn region_list_handler(
     State(data): State<Arc<AppState>>,
     Path((from, limit)): Path<(i32, i32)>,
@@ -61,15 +67,18 @@ pub async fn region_list_handler(
     Ok(Json(json_response))
 }
 
-pub async fn district_list_handler(
+pub async fn province_list_handler(
     Path((from, limit)): Path<(i32, i32)>,
-    Query(_opts): Query<FilterOptions>,
+    Query(opts): Query<RegionFilterOptions>,
     State(data): State<Arc<AppState>>,
 ) -> Result<impl IntoResponse, (StatusCode, Json<serde_json::Value>)> {
     let offset = from;
     let base_query =
-        r#"SELECT id_pais, id_dpto, id_prov, nombre_prov, abreviatura_prov, codigo_prov, government_id FROM drt_provincia"#;
+        r#"SELECT id_pais, id_dpto, id_prov, nombre_prov, abreviatura_prov, codigo_prov, government_id FROM drt_provincia WHERE 1 = 1"#;
     let mut query_builder = sqlx::QueryBuilder::new(base_query);
+    if let Some(region) = opts.region {
+        query_builder.push(" AND id_dpto = ").push_bind(region);
+    }
     if limit > 0 {
         query_builder.push(" LIMIT ? OFFSET ?");
     }
@@ -88,7 +97,15 @@ pub async fn district_list_handler(
     if limit == 0 {
         return Ok(Json(serde_json::json!(notes)));
     }
-    let total_count: i64 = sqlx::query_scalar(r#"SELECT COUNT(*) FROM drt_provincia"#)
+    let mut count_query_builder =
+        sqlx::QueryBuilder::new(r#"SELECT COUNT(*) FROM drt_provincia WHERE 1 = 1"#);
+    if let Some(region) = opts.region {
+        count_query_builder
+            .push(" AND id_dpto = ")
+            .push_bind(region);
+    }
+    let total_count: i64 = count_query_builder
+        .build_query_scalar()
         .fetch_one(&data.db)
         .await
         .map_err(|e| {
@@ -106,9 +123,9 @@ pub async fn district_list_handler(
     Ok(Json(json_response))
 }
 
-pub async fn province_list_handler(
+pub async fn district_list_handler(
     Path((from, limit)): Path<(i32, i32)>,
-    Query(opts): Query<RegionFilterOptions>,
+    Query(opts): Query<DistrictFilterOptions>,
     State(data): State<Arc<AppState>>,
 ) -> Result<impl IntoResponse, (StatusCode, Json<serde_json::Value>)> {
     let offset = from;
@@ -117,6 +134,9 @@ pub async fn province_list_handler(
     let mut query_builder = sqlx::QueryBuilder::new(base_query);
     if let Some(region) = opts.region {
         query_builder.push(" AND id_dpto = ").push_bind(region);
+    }
+    if let Some(province) = opts.province {
+        query_builder.push(" AND id_prov = ").push_bind(province);
     }
     if limit > 0 {
         query_builder.push(" LIMIT ? OFFSET ?");
@@ -142,6 +162,11 @@ pub async fn province_list_handler(
         count_query_builder
             .push(" AND id_dpto = ")
             .push_bind(region);
+    }
+    if let Some(province) = opts.province {
+        count_query_builder
+            .push(" AND id_prov = ")
+            .push_bind(province);
     }
     let total_count: i64 = count_query_builder
         .build_query_scalar()
