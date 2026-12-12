@@ -11,7 +11,7 @@ use serde::Deserialize;
 use crate::{model::{DistrictModel, ProvinceModel, RegionModel}, schema::FilterOptions, AppState};
 
 #[derive(Deserialize)]
-struct RegionFilterOptions {
+pub struct RegionFilterOptions {
     region: Option<i32>,
 }
 
